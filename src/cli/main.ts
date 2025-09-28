@@ -202,11 +202,7 @@ workspaceCommand
     }
   })
 
-const memberCommand = workspaceCommand
-  .command('member')
-  .description('Inspect or modify MCP membership within a workspace')
-
-memberCommand
+workspaceCommand
   .command('manage [workspaceId]')
   .description('Interactively select MCP definitions for a workspace')
   .action(async (workspaceId?: string) => {
@@ -242,8 +238,8 @@ memberCommand
     )
   })
 
-memberCommand
-  .command('list [workspaceId]')
+workspaceCommand
+  .command('members [workspaceId]')
   .description('List MCP definitions attached to a workspace')
   .option('--json', 'Output JSON payload', false)
   .action(async (workspaceId?: string, options: { json?: boolean } = {}) => {
