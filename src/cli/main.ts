@@ -201,6 +201,100 @@ workspaceCommand
     }
   })
 
+const memberCommand = workspaceCommand
+  .command('member')
+  .description('Manage MCP membership within a workspace')
+
+memberCommand
+  .command('add <workspaceId> <mcpIds...>')
+  .description('Attach one or more MCP definitions to a workspace')
+  .action((workspaceId: string, mcpIds: string[]) => {
+    const workspace = getWorkspaceDefinition(workspaceId)
+    if (!workspace) {
+      console.error(`Workspace ${workspaceId} not found.`)
+      process.exitCode = 1
+      return
+    }
+
+    const members = new Set(workspace.members)
+    for (const mcpId of mcpIds) {
+      if (!getMCPDefinition(mcpId)) {
+        console.warn(`Warning: MCP definition ${mcpId} does not exist.`)
+      }
+      members.add(mcpId)
+    }
+
+    upsertWorkspaceDefinition({
+      ...workspace,
+      members: Array.from(members),
+      updatedAt: Date.now(),
+    })
+    console.log(
+      `Updated workspace ${workspaceId} members: ${Array.from(members).join(', ') || '-'}`
+    )
+  })
+
+memberCommand
+  .command('remove <workspaceId> <mcpIds...>')
+  .description('Detach one or more MCP definitions from a workspace')
+  .action((workspaceId: string, mcpIds: string[]) => {
+    const workspace = getWorkspaceDefinition(workspaceId)
+    if (!workspace) {
+      console.error(`Workspace ${workspaceId} not found.`)
+      process.exitCode = 1
+      return
+    }
+
+    const members = new Set(workspace.members)
+    let removed = 0
+    for (const mcpId of mcpIds) {
+      if (members.delete(mcpId)) {
+        removed += 1
+      }
+    }
+
+    if (!removed) {
+      console.warn('No members removed (none matched the provided IDs).')
+    }
+
+    upsertWorkspaceDefinition({
+      ...workspace,
+      members: Array.from(members),
+      updatedAt: Date.now(),
+    })
+    console.log(
+      `Updated workspace ${workspaceId} members: ${Array.from(members).join(', ') || '-'}`
+    )
+  })
+
+memberCommand
+  .command('list <workspaceId>')
+  .description('List MCP definitions attached to a workspace')
+  .option('--json', 'Output JSON payload', false)
+  .action((workspaceId: string, options: { json?: boolean }) => {
+    const workspace = getWorkspaceDefinition(workspaceId)
+    if (!workspace) {
+      console.error(`Workspace ${workspaceId} not found.`)
+      process.exitCode = 1
+      return
+    }
+
+    if (options.json) {
+      console.log(JSON.stringify(workspace.members, null, 2))
+      return
+    }
+
+    if (!workspace.members.length) {
+      console.log(`Workspace ${workspaceId} has no members.`)
+      return
+    }
+
+    console.log(`Workspace ${workspaceId} members:`)
+    for (const member of workspace.members) {
+      console.log(`- ${member}`)
+    }
+  })
+
 workspaceCommand
   .command('run <id>')
   .description('Run all MCPs defined in a workspace sequentially')
