@@ -1,16 +1,25 @@
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { getSocketPath } from '../common/ipc.js';
-import { IPCRequest, IPCResponse } from '../common/types.js';
+import { type IPCRequest, IPCResponse } from '../common/types.js';
 
 const socketPath = getSocketPath();
 
-export async function sendIpcRequest<T = unknown>(method: IPCRequest['method'], payload?: unknown): Promise<T> {
-  const request: IPCRequest = {
+type PayloadFor<M extends IPCRequest['method']> = Extract<IPCRequest, { method: M }> extends {
+  payload: infer P;
+}
+  ? P
+  : undefined;
+
+export async function sendIpcRequest<M extends IPCRequest['method'], T = unknown>(
+  method: M,
+  payload?: PayloadFor<M>
+): Promise<T> {
+  const request = {
     id: randomUUID(),
     method,
-    payload
-  };
+    ...(payload !== undefined ? { payload } : {})
+  } as IPCRequest;
 
   return new Promise<T>((resolve, reject) => {
     const client = net.createConnection(socketPath);

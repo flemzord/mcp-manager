@@ -1,7 +1,13 @@
 import { rmSync } from 'node:fs';
 import net from 'node:net';
 import { exit } from 'node:process';
-import { IPCRequest, IPCResponse } from '../common/types.js';
+import {
+  IPCRequest,
+  IPCResponse,
+  ListMCPResponse,
+  StartMCPRequest,
+  StopMCPRequest
+} from '../common/types.js';
 import { VERSION } from '../common/version.js';
 import { getSocketPath, prepareSocketFile } from '../common/ipc.js';
 import { processManager } from '../core/processManager.js';
@@ -13,8 +19,9 @@ type ErrnoLike = {
 type ShutdownSignal = 'SIGINT' | 'SIGTERM';
 
 const socketPath = getSocketPath();
+let shuttingDown = false;
 
-function cleanupAndExit(code: number): void {
+function cleanupSocket(): void {
   if (process.platform !== 'win32') {
     try {
       rmSync(socketPath);
@@ -24,10 +31,24 @@ function cleanupAndExit(code: number): void {
       }
     }
   }
-  exit(code);
 }
 
-function handleRequest(request: IPCRequest): IPCResponse {
+async function gracefulExit(code: number): Promise<void> {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  try {
+    await processManager.shutdownAll(true);
+  } catch (error: unknown) {
+    console.error('[mcpd] error while shutting down processes:', error);
+  } finally {
+    cleanupSocket();
+    exit(code);
+  }
+}
+
+async function handleRequest(request: IPCRequest): Promise<IPCResponse> {
   switch (request.method) {
     case 'ping':
       return {
@@ -45,12 +66,43 @@ function handleRequest(request: IPCRequest): IPCResponse {
           managedInstances: processManager.listInstances()
         }
       } satisfies IPCResponse;
-    default:
+    case 'list':
       return {
         id: request.id,
-        ok: false,
-        error: `Unknown method: ${String(request.method)}`
+        ok: true,
+        result: {
+          instances: processManager.listInstances()
+        } satisfies ListMCPResponse
+      } satisfies IPCResponse<ListMCPResponse>;
+    case 'start': {
+      const payload = request.payload as StartMCPRequest | undefined;
+      if (!payload) {
+        throw new Error('Missing payload for start');
+      }
+      const instance = await processManager.startInstance(payload);
+      return {
+        id: request.id,
+        ok: true,
+        result: instance
       } satisfies IPCResponse;
+    }
+    case 'stop': {
+      const payload = request.payload as StopMCPRequest | undefined;
+      if (!payload) {
+        throw new Error('Missing payload for stop');
+      }
+      await processManager.stopInstance(payload.id, {
+        force: payload.force,
+        timeoutMs: payload.timeoutMs
+      });
+      return {
+        id: request.id,
+        ok: true,
+        result: processManager.getInstance(payload.id) ?? null
+      } satisfies IPCResponse;
+    }
+    default:
+      throw new Error('Unknown IPC method');
   }
 }
 
@@ -62,6 +114,7 @@ function startServer(): void {
   const server = net.createServer((connection) => {
     connection.setEncoding('utf8');
     let buffer = '';
+    let queue = Promise.resolve();
 
     connection.on('data', (chunk: string) => {
       buffer += chunk;
@@ -74,37 +127,41 @@ function startServer(): void {
           continue;
         }
 
-        let request: IPCRequest;
-        try {
-          request = JSON.parse(raw) as IPCRequest;
-        } catch {
-          const response = {
-            id: 'unknown',
-            ok: false,
-            error: 'Invalid JSON payload'
-          } satisfies IPCResponse;
-          connection.write(`${JSON.stringify(response)}\n`);
-          continue;
-        }
+        queue = queue.then(async () => {
+          let request: IPCRequest;
+          try {
+            request = JSON.parse(raw) as IPCRequest;
+          } catch {
+            const response = {
+              id: 'unknown',
+              ok: false,
+              error: 'Invalid JSON payload'
+            } satisfies IPCResponse;
+            connection.write(`${JSON.stringify(response)}\n`);
+            return;
+          }
 
-        try {
-          const response = handleRequest(request);
-          connection.write(`${JSON.stringify(response)}\n`);
-        } catch (error) {
-          const response = {
-            id: request.id,
-            ok: false,
-            error: error instanceof Error ? error.message : String(error)
-          } satisfies IPCResponse;
-          connection.write(`${JSON.stringify(response)}\n`);
-        }
+          try {
+            const response = await handleRequest(request);
+            connection.write(`${JSON.stringify(response)}\n`);
+          } catch (unknownError) {
+            const message =
+              unknownError instanceof Error ? unknownError.message : String(unknownError);
+            const response = {
+              id: request.id,
+              ok: false,
+              error: message
+            } satisfies IPCResponse;
+            connection.write(`${JSON.stringify(response)}\n`);
+          }
+        });
       }
     });
   });
 
   server.on('error', (error) => {
     console.error('[mcpd] server error:', error);
-    cleanupAndExit(1);
+    void gracefulExit(1);
   });
 
   server.listen(socketPath, () => {
@@ -113,7 +170,9 @@ function startServer(): void {
 
   const shutdown = (signal: ShutdownSignal) => {
     console.log(`[mcpd] received ${signal}, shutting down`);
-    server.close(() => cleanupAndExit(0));
+    server.close(() => {
+      void gracefulExit(0);
+    });
   };
 
   process.on('SIGINT', shutdown);
