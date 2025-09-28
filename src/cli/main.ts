@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
+import { checkbox, select } from '@inquirer/prompts'
 import { Command } from 'commander'
 import type { MCPRunResult, SignalName, StartMCPRequest } from '../common/types.js'
 import { VERSION } from '../common/version.js'
@@ -206,49 +207,84 @@ const memberCommand = workspaceCommand
   .description('Manage MCP membership within a workspace')
 
 memberCommand
-  .command('add <workspaceId> <mcpIds...>')
+  .command('add [workspaceId] [mcpIds...]')
   .description('Attach one or more MCP definitions to a workspace')
-  .action((workspaceId: string, mcpIds: string[]) => {
-    const workspace = getWorkspaceDefinition(workspaceId)
+  .action(async (workspaceId?: string, mcpIds: string[] = []) => {
+    const workspace = await resolveWorkspace(workspaceId, 'Select a workspace to update')
     if (!workspace) {
-      console.error(`Workspace ${workspaceId} not found.`)
+      return
+    }
+
+    let selected = mcpIds
+    const allMcp = listMCPDefinitions()
+    if (!allMcp.length) {
+      console.error('No MCP definitions available. Add some with `mcp-manager mcp add`.')
       process.exitCode = 1
       return
     }
 
-    const members = new Set(workspace.members)
-    for (const mcpId of mcpIds) {
-      if (!getMCPDefinition(mcpId)) {
-        console.warn(`Warning: MCP definition ${mcpId} does not exist.`)
-      }
-      members.add(mcpId)
+    if (!selected.length) {
+      selected = await checkbox({
+        message: 'Select MCP definitions to add',
+        choices: allMcp.map((definition) => ({
+          name: `${definition.id} (${definition.command})`,
+          value: definition.id,
+          disabled: workspace.members.includes(definition.id),
+        })),
+      })
     }
 
-    upsertWorkspaceDefinition({
-      ...workspace,
-      members: Array.from(members),
-      updatedAt: Date.now(),
-    })
+    if (!selected.length) {
+      console.log('No MCP selected. Nothing to do.')
+      return
+    }
+
+    const members = new Set(workspace.members)
+    for (const id of selected) {
+      members.add(id)
+    }
+
+    const updatedMembers = Array.from(members)
+    upsertWorkspaceDefinition({ ...workspace, members: updatedMembers, updatedAt: Date.now() })
     console.log(
-      `Updated workspace ${workspaceId} members: ${Array.from(members).join(', ') || '-'}`
+      `Updated workspace ${workspace.id} members: ${updatedMembers.length ? updatedMembers.join(', ') : '-'}`
     )
   })
 
 memberCommand
-  .command('remove <workspaceId> <mcpIds...>')
+  .command('remove [workspaceId] [mcpIds...]')
   .description('Detach one or more MCP definitions from a workspace')
-  .action((workspaceId: string, mcpIds: string[]) => {
-    const workspace = getWorkspaceDefinition(workspaceId)
+  .action(async (workspaceId?: string, mcpIds: string[] = []) => {
+    const workspace = await resolveWorkspace(workspaceId, 'Select a workspace to modify')
     if (!workspace) {
-      console.error(`Workspace ${workspaceId} not found.`)
-      process.exitCode = 1
+      return
+    }
+
+    if (!workspace.members.length) {
+      console.log(`Workspace ${workspace.id} has no members.`)
+      return
+    }
+
+    let toRemove = mcpIds
+    if (!toRemove.length) {
+      toRemove = await checkbox({
+        message: 'Select MCP definitions to remove',
+        choices: workspace.members.map((id) => ({
+          name: id,
+          value: id,
+        })),
+      })
+    }
+
+    if (!toRemove.length) {
+      console.log('No MCP selected. Nothing to do.')
       return
     }
 
     const members = new Set(workspace.members)
     let removed = 0
-    for (const mcpId of mcpIds) {
-      if (members.delete(mcpId)) {
+    for (const id of toRemove) {
+      if (members.delete(id)) {
         removed += 1
       }
     }
@@ -257,25 +293,20 @@ memberCommand
       console.warn('No members removed (none matched the provided IDs).')
     }
 
-    upsertWorkspaceDefinition({
-      ...workspace,
-      members: Array.from(members),
-      updatedAt: Date.now(),
-    })
+    const updatedMembers = Array.from(members)
+    upsertWorkspaceDefinition({ ...workspace, members: updatedMembers, updatedAt: Date.now() })
     console.log(
-      `Updated workspace ${workspaceId} members: ${Array.from(members).join(', ') || '-'}`
+      `Updated workspace ${workspace.id} members: ${updatedMembers.length ? updatedMembers.join(', ') : '-'}`
     )
   })
 
 memberCommand
-  .command('list <workspaceId>')
+  .command('list [workspaceId]')
   .description('List MCP definitions attached to a workspace')
   .option('--json', 'Output JSON payload', false)
-  .action((workspaceId: string, options: { json?: boolean }) => {
-    const workspace = getWorkspaceDefinition(workspaceId)
+  .action(async (workspaceId?: string, options: { json?: boolean } = {}) => {
+    const workspace = await resolveWorkspace(workspaceId, 'Select a workspace to inspect')
     if (!workspace) {
-      console.error(`Workspace ${workspaceId} not found.`)
-      process.exitCode = 1
       return
     }
 
@@ -285,11 +316,11 @@ memberCommand
     }
 
     if (!workspace.members.length) {
-      console.log(`Workspace ${workspaceId} has no members.`)
+      console.log(`Workspace ${workspace.id} has no members.`)
       return
     }
 
-    console.log(`Workspace ${workspaceId} members:`)
+    console.log(`Workspace ${workspace.id} members:`)
     for (const member of workspace.members) {
       console.log(`- ${member}`)
     }
@@ -424,6 +455,37 @@ async function runMCP(request: StartMCPRequest): Promise<MCPRunResult> {
       })
     })
   })
+}
+
+async function resolveWorkspace(
+  workspaceId: string | undefined,
+  message: string
+): Promise<WorkspaceDefinition | undefined> {
+  const workspaces = listWorkspaces()
+  if (!workspaces.length) {
+    console.error('No workspaces defined. Create one with `mcp-manager workspace add`.')
+    process.exitCode = 1
+    return undefined
+  }
+
+  if (workspaceId) {
+    const workspace = getWorkspaceDefinition(workspaceId)
+    if (!workspace) {
+      console.error(`Workspace ${workspaceId} not found.`)
+      process.exitCode = 1
+      return undefined
+    }
+    return workspace
+  }
+
+  const selectedId = await select({
+    message,
+    choices: workspaces.map((workspace) => ({
+      name: workspace.description ? `${workspace.id} — ${workspace.description}` : workspace.id,
+      value: workspace.id,
+    })),
+  })
+  return workspaces.find((workspace) => workspace.id === selectedId)
 }
 
 function collectEnv(value: string, previous?: Record<string, string>): Record<string, string> {
