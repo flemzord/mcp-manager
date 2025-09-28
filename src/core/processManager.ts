@@ -7,9 +7,11 @@ import {
   MCPStatus,
   MCPConfig,
   MCPMetrics,
+  MCPEvent,
   SignalName,
   StartMCPRequest
 } from '../common/types.js';
+import { publishEvent } from './eventBus.js';
 
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 5_000;
 const DEFAULT_STOP_TIMEOUT_MS = 5_000;
@@ -42,7 +44,15 @@ function cloneInstance(instance: MCPInstance): MCPInstance {
       env: { ...instance.config.env },
       capabilities: [...instance.config.capabilities]
     },
-    metrics: { ...instance.metrics }
+    metrics: cloneMetrics(instance.metrics)
+  };
+}
+
+function cloneMetrics(metrics: MCPMetrics): MCPMetrics {
+  return {
+    cpu: metrics.cpu,
+    memory: metrics.memory,
+    lastHeartbeat: metrics.lastHeartbeat
   };
 }
 
@@ -82,6 +92,13 @@ export class ProcessManager {
     const config = this.buildConfig(request);
     const instance = this.buildInstance(id, request, config);
 
+    this.emitEvent({
+      type: 'instance-starting',
+      id,
+      timestamp: now(),
+      instance
+    });
+
     const child = spawn(config.command, config.args, {
       cwd: config.cwd ?? process.cwd(),
       env: { ...process.env, ...config.env },
@@ -107,6 +124,12 @@ export class ProcessManager {
 
     managed.instance.metrics.lastHeartbeat = now();
     managed.instance.status = 'running';
+    this.emitEvent({
+      type: 'instance-running',
+      id,
+      timestamp: now(),
+      instance: cloneInstance(managed.instance)
+    });
     managed.monitor = this.startHeartbeatMonitor(id, managed);
 
     return cloneInstance(managed.instance);
@@ -122,6 +145,12 @@ export class ProcessManager {
     if (!child) {
       managed.instance.status = 'stopped';
       managed.instance.metrics.lastHeartbeat = now();
+      this.emitEvent({
+        type: 'instance-stopped',
+        id,
+        timestamp: now(),
+        instance: cloneInstance(managed.instance)
+      });
       return;
     }
 
@@ -153,7 +182,9 @@ export class ProcessManager {
         child.kill('SIGKILL');
         await exitPromise.catch(() => undefined);
       }
-      throw error instanceof Error ? error : new Error(String(error));
+      const err = error instanceof Error ? error : new Error(String(error));
+      this.emitErrorEvent(id, managed, err.message);
+      throw err;
     }
   }
 
@@ -225,6 +256,12 @@ export class ProcessManager {
       try {
         process.kill(managed.child.pid, 0);
         managed.instance.metrics.lastHeartbeat = now();
+        this.emitEvent({
+          type: 'instance-heartbeat',
+          id,
+          timestamp: now(),
+          metrics: cloneMetrics(managed.instance.metrics)
+        });
       } catch (error) {
         const code = (error as { code?: string }).code;
         if (code === 'ESRCH') {
@@ -273,6 +310,14 @@ export class ProcessManager {
 
     const status = this.evaluateExitStatus(code, signal);
     managed.instance.status = status;
+    const eventType: MCPEvent['type'] = status === 'error' ? 'instance-error' : 'instance-stopped';
+    this.emitEvent({
+      type: eventType,
+      id,
+      timestamp: now(),
+      instance: cloneInstance(managed.instance),
+      ...(status === 'error' ? { reason: `Exited with code ${code ?? 'null'} signal ${signal ?? 'null'}` } : {})
+    });
   }
 
   private handleUnexpectedExit(id: string, managed: ManagedProcess, reason: string): void {
@@ -284,6 +329,13 @@ export class ProcessManager {
     managed.instance.status = 'error';
     managed.instance.metrics.lastHeartbeat = now();
     console.error(`[mcpd:${id}] ${reason}`);
+    this.emitEvent({
+      type: 'instance-error',
+      id,
+      timestamp: now(),
+      instance: cloneInstance(managed.instance),
+      reason
+    });
   }
 
   private evaluateExitStatus(code: number | null, signal: string | null): MCPStatus {
@@ -319,6 +371,27 @@ export class ProcessManager {
     this.disposeManagedProcess(managed);
     this.instances.delete(id);
     console.error(`[mcpd:${id}] failed to start:`, error);
+    this.emitEvent({
+      type: 'instance-error',
+      id,
+      timestamp: now(),
+      instance: cloneInstance(managed.instance),
+      reason: error instanceof Error ? error.message : String(error)
+    });
+  }
+
+  private emitEvent(event: MCPEvent): void {
+    publishEvent(event);
+  }
+
+  private emitErrorEvent(id: string, managed: ManagedProcess, reason: string): void {
+    this.emitEvent({
+      type: 'instance-error',
+      id,
+      timestamp: now(),
+      instance: cloneInstance(managed.instance),
+      reason
+    });
   }
 }
 

@@ -4,12 +4,13 @@ import { VERSION } from '../common/version.js';
 import {
   DaemonStatus,
   ListMCPResponse,
+  MCPEvent,
   MCPInstance,
   SignalName,
   StartMCPRequest,
   StopMCPRequest
 } from '../common/types.js';
-import { sendIpcRequest } from './ipcClient.js';
+import { sendIpcRequest, subscribeToEventStream } from './ipcClient.js';
 
 function formatDuration(ms: number): string {
   const totalSeconds = Math.floor(ms / 1000);
@@ -73,6 +74,13 @@ function renderStatus(status: DaemonStatus): void {
   renderInstancesTable(status.managedInstances);
 }
 
+function renderWatchSnapshot(version: string, startedAt: number, instances: Map<string, MCPInstance>): void {
+  const uptime = Date.now() - startedAt;
+  console.log(`MCP daemon v${version}`);
+  console.log(`Uptime: ${formatDuration(uptime)}`);
+  renderInstancesTable(Array.from(instances.values()));
+}
+
 async function handleStatus(json: boolean): Promise<void> {
   const status = await sendIpcRequest<'status', DaemonStatus>('status');
   if (json) {
@@ -91,28 +99,46 @@ async function handleList(json: boolean): Promise<void> {
   renderInstancesTable(result.instances);
 }
 
-async function handleWatch(intervalMs: number, json: boolean): Promise<void> {
-  const render = async () => {
-    try {
-      const status = await sendIpcRequest<'status', DaemonStatus>('status');
-      if (json) {
-        console.log(JSON.stringify(status));
-      } else {
-        console.clear();
-        renderStatus(status);
-      }
-    } catch (error) {
-      console.error(`Failed to fetch status: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  };
+async function handleWatch(json: boolean): Promise<void> {
+  let status: DaemonStatus;
+  try {
+    status = await sendIpcRequest<'status', DaemonStatus>('status');
+  } catch (error) {
+    console.error(`Failed to fetch status: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+    return;
+  }
 
-  await render();
-  const timer = setInterval(() => {
-    void render();
-  }, intervalMs);
+  const startedAt = Date.now() - status.uptimeMs;
+  const instances = new Map<string, MCPInstance>();
+  status.managedInstances.forEach((instance) => {
+    instances.set(instance.id, instance);
+  });
+
+  if (json) {
+    console.log(
+      JSON.stringify({
+        type: 'snapshot',
+        data: status
+      })
+    );
+  } else {
+    console.clear();
+    renderWatchSnapshot(status.version, startedAt, instances);
+  }
+
+  const unsubscribe = await subscribeToEventStream((event) => {
+    applyEventToInstances(instances, event);
+    if (json) {
+      console.log(JSON.stringify({ type: 'event', data: event }));
+    } else {
+      console.clear();
+      renderWatchSnapshot(status.version, startedAt, instances);
+    }
+  }, { since: Date.now() });
 
   const stop = () => {
-    clearInterval(timer);
+    unsubscribe();
     process.exit(0);
   };
 
@@ -194,6 +220,31 @@ function parseSignal(value?: string): SignalName | undefined {
     throw new Error(`Unsupported signal "${value}". Allowed signals: ${ALLOWED_SIGNALS.join(', ')}.`);
   }
   return upper as SignalName;
+}
+
+function applyEventToInstances(instances: Map<string, MCPInstance>, event: MCPEvent): void {
+  switch (event.type) {
+    case 'instance-starting':
+    case 'instance-running':
+    case 'instance-stopped':
+    case 'instance-error':
+      instances.set(event.id, event.instance);
+      break;
+    case 'instance-heartbeat': {
+      const existing = instances.get(event.id);
+      if (existing) {
+        instances.set(event.id, {
+          ...existing,
+          metrics: {
+            ...event.metrics
+          }
+        });
+      }
+      break;
+    }
+    default:
+      break;
+  }
 }
 
 const program = new Command();
@@ -280,16 +331,9 @@ program
 program
   .command('watch')
   .description('Monitor the MCP daemon and refresh status periodically')
-  .option('-i, --interval <ms>', 'Interval in milliseconds (default: 2000)', '2000')
-  .option('--json', 'Stream JSON output on every refresh', false)
-  .action(async (options: { interval?: string; json?: boolean }) => {
-    const intervalMs = Number(options.interval ?? '2000');
-    if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
-      console.error('Interval must be a positive integer.');
-      process.exitCode = 1;
-      return;
-    }
-    await handleWatch(intervalMs, Boolean(options.json));
+  .option('--json', 'Stream JSON output on every update', false)
+  .action(async (options: { json?: boolean }) => {
+    await handleWatch(Boolean(options.json));
   });
 
 program.parseAsync(process.argv).catch((error) => {

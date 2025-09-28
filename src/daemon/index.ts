@@ -4,13 +4,16 @@ import { exit } from 'node:process';
 import {
   IPCRequest,
   IPCResponse,
+  IPCStreamMessage,
   ListMCPResponse,
+  MCPEvent,
   StartMCPRequest,
   StopMCPRequest
 } from '../common/types.js';
 import { VERSION } from '../common/version.js';
 import { getSocketPath, prepareSocketFile } from '../common/ipc.js';
 import { processManager } from '../core/processManager.js';
+import { subscribe as subscribeToEvents, getEventHistory } from '../core/eventBus.js';
 
 type ErrnoLike = {
   code?: string;
@@ -20,6 +23,10 @@ type ShutdownSignal = 'SIGINT' | 'SIGTERM';
 
 const socketPath = getSocketPath();
 let shuttingDown = false;
+const subscribers = new Set<net.Socket>();
+const unsubscribeEvents = subscribeToEvents((event) => {
+  broadcastEvent(event);
+});
 
 function cleanupSocket(): void {
   if (process.platform !== 'win32') {
@@ -43,6 +50,8 @@ async function gracefulExit(code: number): Promise<void> {
   } catch (error: unknown) {
     console.error('[mcpd] error while shutting down processes:', error);
   } finally {
+    unsubscribeEvents();
+    subscribers.clear();
     cleanupSocket();
     exit(code);
   }
@@ -101,6 +110,12 @@ async function handleRequest(request: IPCRequest): Promise<IPCResponse> {
         result: processManager.getInstance(payload.id) ?? null
       } satisfies IPCResponse;
     }
+    case 'subscribe':
+      return {
+        id: request.id,
+        ok: true,
+        result: { subscribed: true }
+      } satisfies IPCResponse;
     default:
       throw new Error('Unknown IPC method');
   }
@@ -115,8 +130,12 @@ function startServer(): void {
     connection.setEncoding('utf8');
     let buffer = '';
     let queue = Promise.resolve();
+    let streaming = false;
 
     connection.on('data', (chunk: string) => {
+      if (streaming) {
+        return;
+      }
       buffer += chunk;
       let newlineIndex = buffer.indexOf('\n');
       while (newlineIndex >= 0) {
@@ -144,6 +163,11 @@ function startServer(): void {
           try {
             const response = await handleRequest(request);
             connection.write(`${JSON.stringify(response)}\n`);
+
+            if (request.method === 'subscribe') {
+              streaming = true;
+              registerSubscriber(connection, request.payload as { since?: number } | undefined);
+            }
           } catch (unknownError) {
             const message =
               unknownError instanceof Error ? unknownError.message : String(unknownError);
@@ -156,6 +180,11 @@ function startServer(): void {
           }
         });
       }
+    });
+
+    connection.on('close', () => {
+      subscribers.delete(connection);
+      queue = Promise.resolve();
     });
   });
 
@@ -180,3 +209,29 @@ function startServer(): void {
 }
 
 startServer();
+
+function registerSubscriber(connection: net.Socket, options?: { since?: number }): void {
+  subscribers.add(connection);
+  const since = options?.since ?? 0;
+  const history = getEventHistory();
+  history
+    .filter((event) => event.timestamp >= since)
+    .forEach((event) => sendStreamMessage(connection, { type: 'event', data: event }));
+}
+
+function broadcastEvent(event: MCPEvent): void {
+  const message: IPCStreamMessage<MCPEvent> = {
+    type: 'event',
+    data: event
+  };
+  const payload = `${JSON.stringify(message)}\n`;
+  for (const subscriber of subscribers) {
+    if (subscriber.writable) {
+      subscriber.write(payload);
+    }
+  }
+}
+
+function sendStreamMessage<T>(connection: net.Socket, message: IPCStreamMessage<T>): void {
+  connection.write(`${JSON.stringify(message)}\n`);
+}

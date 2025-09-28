@@ -66,6 +66,32 @@ export interface ListMCPResponse {
   instances: MCPInstance[];
 }
 
+export type MCPEventType =
+  | 'instance-starting'
+  | 'instance-running'
+  | 'instance-stopped'
+  | 'instance-error'
+  | 'instance-heartbeat';
+
+export interface MCPEventBase {
+  type: MCPEventType;
+  id: string;
+  timestamp: number;
+}
+
+export interface MCPInstanceEvent extends MCPEventBase {
+  type: 'instance-starting' | 'instance-running' | 'instance-stopped' | 'instance-error';
+  instance: MCPInstance;
+  reason?: string;
+}
+
+export interface MCPHeartbeatEvent extends MCPEventBase {
+  type: 'instance-heartbeat';
+  metrics: MCPMetrics;
+}
+
+export type MCPEvent = MCPInstanceEvent | MCPHeartbeatEvent;
+
 export interface IPCRequestPing {
   id: string;
   method: 'ping';
@@ -96,16 +122,31 @@ export interface IPCRequestStop {
   payload: StopMCPRequest;
 }
 
+export interface IPCRequestSubscribe {
+  id: string;
+  method: 'subscribe';
+  payload?: {
+    since?: number;
+  };
+}
+
 export type IPCRequest =
   | IPCRequestPing
   | IPCRequestStatus
   | IPCRequestList
   | IPCRequestStart
-  | IPCRequestStop;
+  | IPCRequestStop
+  | IPCRequestSubscribe;
 
 export interface IPCResponse<T = unknown> {
   id: string;
   ok: boolean;
   result?: T;
+  error?: string;
+}
+
+export interface IPCStreamMessage<T = unknown> {
+  type: 'event' | 'error';
+  data?: T;
   error?: string;
 }
