@@ -15,8 +15,8 @@ This repository provides the CLI foundation for MCP Orchestrator, now focused on
 ## CLI Primer
 - `mcp-manager mcp add <id> --command <cmd> [options]` stores an MCP definition.
 - `mcp-manager mcp run <id>` executes the stored command with inherited STDIO.
-- `mcp-manager workspace add <name> --member <mcpId> [--member …]` assembles a workspace.
-- `mcp-manager workspace member add <workspace> <mcp...>` / `remove` / `list` gèrent l'association entre workspaces et MCP après coup.
+- `mcp-manager workspace add <name> --member <mcpId> [--member …]` assemble un workspace initial.
+- `mcp-manager workspace member manage` ouvre un sélecteur interactif pour ajouter/enlever des MCP d’un workspace donné (avec `list` pour inspection).
 - `mcp-manager workspace run <name>` runs each MCP in sequence, optionally aborting on error or extending the environment.
 
 This simplified architecture keeps everything in a single executable, mirroring flows like `claude mcp add` while still offering composable workspaces.
