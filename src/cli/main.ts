@@ -265,6 +265,33 @@ workspaceCommand
   })
 
 workspaceCommand
+  .command('serve <id>')
+  .description('Serve a workspace as a single aggregated MCP via STDIO')
+  .option('--env <KEY=VALUE>', 'Extra environment variable', collectEnv)
+  .option('--cwd <path>', 'Working directory for the aggregator')
+  .option('--dry-run', 'Show what would be served without starting', false)
+  .action(
+    async (
+      id: string,
+      options: { env?: Record<string, string>; cwd?: string; dryRun?: boolean }
+    ) => {
+      const { serveWorkspace } = await import('../workspace/serve.js')
+      try {
+        await serveWorkspace(id, {
+          env: options.env,
+          cwd: options.cwd,
+          dryRun: options.dryRun,
+        })
+      } catch (error) {
+        console.error(
+          `Failed to serve workspace: ${error instanceof Error ? error.message : String(error)}`
+        )
+        process.exitCode = 1
+      }
+    }
+  )
+
+workspaceCommand
   .command('run <id>')
   .description('Run all MCPs defined in a workspace sequentially')
   .option('--abort-on-error', 'Stop execution on the first failing MCP', false)

@@ -1,5 +1,8 @@
 {
-  "name": "mcp-manager",
+  "name": "@flemzord/mcp-manager",
+  "repository": {
+    "url": "https://github.com/flemzord/mcp-manager"
+  },
   "version": "1.0.0",
   "description": "MCP Manager is an open-source tool that provides a single control point to organize, activate, and dynamically manage groups of Model Context Protocol (MCP) services so users can quickly switch between clean, purpose-built environments for their different workflows.",
   "main": "dist/index.js",
@@ -7,7 +10,7 @@
     "test": "vitest run",
     "build": "tsc -p tsconfig.json",
     "lint": "biome check .",
-    "lint:fix": "knip --fix && biome check --write .",
+    "lint:fix": "knip --fix --format --allow-remove-files &&  biome check --write --unsafe .",
     "format": "biome format --write .",
     "test:watch": "vitest",
     "dev": "tsx src/cli/main.ts",
@@ -34,6 +37,7 @@
   },
   "dependencies": {
     "@inquirer/prompts": "^7.8.6",
+    "@modelcontextprotocol/sdk": "^1.18.2",
     "commander": "^12.1.0",
     "yaml": "^2.8.1"
   }
