@@ -1,4 +1,4 @@
-export type MCPStatus = 'running' | 'stopped' | 'error';
+export type MCPStatus = 'running' | 'stopped' | 'error'
 
 export type SignalName =
   | 'SIGTERM'
@@ -7,63 +7,63 @@ export type SignalName =
   | 'SIGQUIT'
   | 'SIGABRT'
   | 'SIGBREAK'
-  | 'SIGHUP';
+  | 'SIGHUP'
 
 export interface MCPConfig {
-  backend: 'binary' | 'npm' | 'docker';
-  command: string;
-  args: string[];
-  env: Record<string, string>;
-  cwd?: string;
-  heartbeatIntervalMs: number;
-  stopSignal: SignalName;
-  stopTimeoutMs: number;
-  capabilities: string[];
+  backend: 'binary' | 'npm' | 'docker'
+  command: string
+  args: string[]
+  env: Record<string, string>
+  cwd?: string
+  heartbeatIntervalMs: number
+  stopSignal: SignalName
+  stopTimeoutMs: number
+  capabilities: string[]
 }
 
 export interface MCPMetrics {
-  cpu: number;
-  memory: number;
-  lastHeartbeat: number | null;
+  cpu: number
+  memory: number
+  lastHeartbeat: number | null
 }
 
 export interface MCPInstance {
-  id: string;
-  name: string;
-  version: string;
-  status: MCPStatus;
-  config: MCPConfig;
-  metrics: MCPMetrics;
+  id: string
+  name: string
+  version: string
+  status: MCPStatus
+  config: MCPConfig
+  metrics: MCPMetrics
 }
 
 export interface DaemonStatus {
-  version: string;
-  uptimeMs: number;
-  managedInstances: MCPInstance[];
+  version: string
+  uptimeMs: number
+  managedInstances: MCPInstance[]
 }
 
 export interface StartMCPRequest {
-  id: string;
-  name?: string;
-  version?: string;
-  command: string;
-  args?: string[];
-  env?: Record<string, string>;
-  cwd?: string;
-  heartbeatIntervalMs?: number;
-  stopSignal?: SignalName;
-  stopTimeoutMs?: number;
-  capabilities?: string[];
+  id: string
+  name?: string
+  version?: string
+  command: string
+  args?: string[]
+  env?: Record<string, string>
+  cwd?: string
+  heartbeatIntervalMs?: number
+  stopSignal?: SignalName
+  stopTimeoutMs?: number
+  capabilities?: string[]
 }
 
 export interface StopMCPRequest {
-  id: string;
-  force?: boolean;
-  timeoutMs?: number;
+  id: string
+  force?: boolean
+  timeoutMs?: number
 }
 
 export interface ListMCPResponse {
-  instances: MCPInstance[];
+  instances: MCPInstance[]
 }
 
 export type MCPEventType =
@@ -71,63 +71,67 @@ export type MCPEventType =
   | 'instance-running'
   | 'instance-stopped'
   | 'instance-error'
-  | 'instance-heartbeat';
+  | 'instance-heartbeat'
 
 export interface MCPEventBase {
-  type: MCPEventType;
-  id: string;
-  timestamp: number;
+  type: MCPEventType
+  id: string
+  timestamp: number
 }
 
 export interface MCPInstanceEvent extends MCPEventBase {
-  type: 'instance-starting' | 'instance-running' | 'instance-stopped' | 'instance-error';
-  instance: MCPInstance;
-  reason?: string;
+  type: 'instance-starting' | 'instance-running' | 'instance-stopped' | 'instance-error'
+  instance: MCPInstance
+  reason?: string
 }
 
 export interface MCPHeartbeatEvent extends MCPEventBase {
-  type: 'instance-heartbeat';
-  metrics: MCPMetrics;
+  type: 'instance-heartbeat'
+  metrics: MCPMetrics
 }
 
-export type MCPEvent = MCPInstanceEvent | MCPHeartbeatEvent;
+export type MCPEvent = MCPInstanceEvent | MCPHeartbeatEvent
 
-export interface IPCRequestPing {
-  id: string;
-  method: 'ping';
-  payload?: undefined;
+interface IPCRequestBase {
+  id: string
+  token?: string
 }
 
-export interface IPCRequestStatus {
-  id: string;
-  method: 'status';
-  payload?: undefined;
+export interface IPCRequestPing extends IPCRequestBase {
+  method: 'ping'
+  payload?: undefined
 }
 
-export interface IPCRequestList {
-  id: string;
-  method: 'list';
-  payload?: undefined;
+export interface IPCRequestStatus extends IPCRequestBase {
+  method: 'status'
+  payload?: undefined
 }
 
-export interface IPCRequestStart {
-  id: string;
-  method: 'start';
-  payload: StartMCPRequest;
+export interface IPCRequestList extends IPCRequestBase {
+  method: 'list'
+  payload?: undefined
 }
 
-export interface IPCRequestStop {
-  id: string;
-  method: 'stop';
-  payload: StopMCPRequest;
+export interface IPCRequestStart extends IPCRequestBase {
+  method: 'start'
+  payload: StartMCPRequest
 }
 
-export interface IPCRequestSubscribe {
-  id: string;
-  method: 'subscribe';
+export interface IPCRequestStop extends IPCRequestBase {
+  method: 'stop'
+  payload: StopMCPRequest
+}
+
+export interface IPCRequestSubscribe extends IPCRequestBase {
+  method: 'subscribe'
   payload?: {
-    since?: number;
-  };
+    since?: number
+  }
+}
+
+export interface IPCRequestReloadPlugins extends IPCRequestBase {
+  method: 'reload-plugins'
+  payload?: undefined
 }
 
 export type IPCRequest =
@@ -136,17 +140,18 @@ export type IPCRequest =
   | IPCRequestList
   | IPCRequestStart
   | IPCRequestStop
-  | IPCRequestSubscribe;
+  | IPCRequestSubscribe
+  | IPCRequestReloadPlugins
 
 export interface IPCResponse<T = unknown> {
-  id: string;
-  ok: boolean;
-  result?: T;
-  error?: string;
+  id: string
+  ok: boolean
+  result?: T
+  error?: string
 }
 
 export interface IPCStreamMessage<T = unknown> {
-  type: 'event' | 'error';
-  data?: T;
-  error?: string;
+  type: 'event' | 'error'
+  data?: T
+  error?: string
 }
