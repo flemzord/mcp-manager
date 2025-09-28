@@ -17,6 +17,16 @@ import {
   upsertWorkspaceDefinition,
 } from '../config/configStore.js'
 
+const ALLOWED_SIGNALS: readonly SignalName[] = [
+  'SIGTERM',
+  'SIGINT',
+  'SIGKILL',
+  'SIGQUIT',
+  'SIGABRT',
+  'SIGBREAK',
+  'SIGHUP',
+]
+
 const program = new Command()
 program
   .name('mcp-manager')
@@ -353,16 +363,6 @@ function parseNonNegativeInt(value: string, field: string): number {
   }
   return Math.floor(num)
 }
-
-const ALLOWED_SIGNALS: readonly SignalName[] = [
-  'SIGTERM',
-  'SIGINT',
-  'SIGKILL',
-  'SIGQUIT',
-  'SIGABRT',
-  'SIGBREAK',
-  'SIGHUP',
-]
 
 function parseSignal(value?: string): SignalName {
   if (!value) {

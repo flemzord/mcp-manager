@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 const APP_DIR_NAME = 'mcp-orchestrator'
 const CONFIG_FILE_NAME = 'config.yaml'
@@ -16,8 +16,4 @@ export function resolveConfigFilePath(): string {
   }
 
   return join(homedir(), '.config', APP_DIR_NAME, CONFIG_FILE_NAME)
-}
-
-function resolveConfigDir(): string {
-  return dirname(resolveConfigFilePath())
 }
