@@ -372,7 +372,16 @@ function buildMCPRequest(id: string, options: MCPAddOptions): StartMCPRequest {
 
 async function runMCP(request: StartMCPRequest): Promise<MCPRunResult> {
   const start = Date.now()
-  const child = spawn(request.command, request.args ?? [], {
+  const args = request.args ? [...request.args] : []
+  let command = request.command
+
+  if (!args.length && command.includes(' ')) {
+    const parts = command.trim().split(/\s+/)
+    command = parts.shift() ?? command
+    args.push(...parts)
+  }
+
+  const child = spawn(command, args, {
     cwd: request.cwd,
     env: {
       ...process.env,
