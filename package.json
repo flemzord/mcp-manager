@@ -1,0 +1,38 @@
+{
+  "name": "mcp-manager",
+  "version": "1.0.0",
+  "description": "MCP Manager is an open-source tool that provides a single control point to organize, activate, and dynamically manage groups of Model Context Protocol (MCP) services so users can quickly switch between clean, purpose-built environments for their different workflows.",
+  "main": "dist/index.js",
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test:watch": "vitest",
+    "dev:daemon": "tsx src/daemon/index.ts",
+    "dev:cli": "tsx src/cli/main.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@eslint/js": "^9.7.0",
+    "@types/node": "^20.14.10",
+    "@typescript-eslint/eslint-plugin": "^8.10.0",
+    "@typescript-eslint/parser": "^8.10.0",
+    "eslint": "^9.7.0",
+    "globals": "^15.3.0",
+    "tsx": "^4.16.5",
+    "typescript": "^5.6.3",
+    "vitest": "^3.2.4"
+  },
+  "type": "module",
+  "bin": {
+    "mcp": "dist/bin/mcp.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "commander": "^12.1.0"
+  }
+}
