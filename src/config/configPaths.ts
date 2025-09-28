@@ -18,6 +18,6 @@ export function resolveConfigFilePath(): string {
   return join(homedir(), '.config', APP_DIR_NAME, CONFIG_FILE_NAME)
 }
 
-export function resolveConfigDir(): string {
+function resolveConfigDir(): string {
   return dirname(resolveConfigFilePath())
 }

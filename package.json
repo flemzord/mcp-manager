@@ -7,14 +7,11 @@
     "test": "vitest run",
     "build": "tsc -p tsconfig.json",
     "lint": "biome check .",
-    "lint:fix": "biome check --write .",
+    "lint:fix": "knip --fix && biome check --write .",
     "format": "biome format --write .",
     "test:watch": "vitest",
-    "dev:daemon": "tsx src/daemon/index.ts",
-    "dev:cli": "tsx src/cli/main.ts",
-    "test:coverage": "vitest run --coverage",
-    "knip": "knip --fix",
-    "check": "npm run knip && npm run lint:fix"
+    "dev": "tsx src/cli/main.ts",
+    "test:coverage": "vitest run --coverage"
   },
   "keywords": [],
   "author": "",
@@ -36,6 +33,7 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
-    "commander": "^12.1.0"
+    "commander": "^12.1.0",
+    "yaml": "^2.8.1"
   }
 }

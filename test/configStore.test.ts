@@ -1,23 +1,23 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
+import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { rmSync, existsSync } from 'node:fs'
+import type { StartMCPRequest } from '../src/common/types.js'
 import {
   createDefinitionFromRequest,
   definitionToStartRequest,
   getMCPDefinition,
-  getPluginDefinition,
+  getWorkspaceDefinition,
   listMCPDefinitions,
-  listPlugins,
+  listWorkspaces,
   removeMCPDefinition,
-  removePluginDefinition,
+  removeWorkspaceDefinition,
   resetConfigCache,
-  setPluginEnabled,
   upsertMCPDefinition,
-  upsertPluginDefinition,
+  upsertWorkspaceDefinition,
+  WorkspaceDefinition,
 } from '../src/config/configStore.js'
-import type { StartMCPRequest } from '../src/common/types.js'
 
 const ORIGINAL_PATH = process.env.MCP_CONFIG_PATH
 
@@ -77,29 +77,28 @@ describe('configStore', () => {
     expect(listMCPDefinitions()).toHaveLength(0)
   })
 
-  it('manages plugin definitions', () => {
-    expect(listPlugins()).toHaveLength(0)
+  it('manages workspace definitions', () => {
+    expect(listWorkspaces()).toHaveLength(0)
 
-    const pluginId = 'demo-plugin'
-    upsertPluginDefinition({
-      id: pluginId,
-      path: './plugins/demo.js',
-      description: 'Demo plugin',
-      enabled: false,
+    const workspace: WorkspaceDefinition = {
+      id: 'dev',
+      description: 'Developer workspace',
+      members: [BASE_REQUEST.id],
+      env: { ORG: 'demo' },
       updatedAt: Date.now(),
-    })
+    }
 
-    expect(listPlugins()).toHaveLength(1)
-    const stored = getPluginDefinition(pluginId)
+    upsertWorkspaceDefinition(workspace)
+
+    const stored = getWorkspaceDefinition('dev')
     expect(stored).toBeDefined()
-    expect(stored?.enabled).toBe(false)
+    expect(stored?.members).toContain(BASE_REQUEST.id)
 
-    const enabled = setPluginEnabled(pluginId, true)
-    expect(enabled).toBe(true)
-    expect(getPluginDefinition(pluginId)?.enabled).toBe(true)
+    const workspaces = listWorkspaces()
+    expect(workspaces).toHaveLength(1)
 
-    const removed = removePluginDefinition(pluginId)
+    const removed = removeWorkspaceDefinition('dev')
     expect(removed).toBe(true)
-    expect(listPlugins()).toHaveLength(0)
+    expect(listWorkspaces()).toHaveLength(0)
   })
 })
